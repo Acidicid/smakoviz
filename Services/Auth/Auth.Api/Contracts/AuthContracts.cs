@@ -8,7 +8,7 @@ public sealed record RegisterRequest(
     [Required] string Password,
     [MaxLength(150)] string? FullName);
 
-/// <param name="Login">Email або ім'я користувача.</param>
+/// <summary>Вхід: Login — email або ім'я користувача.</summary>
 public sealed record LoginRequest([Required] string Login, [Required] string Password);
 
 /// <summary>Refresh-токен береться з HttpOnly cookie; поле в тілі — для клієнтів без cookie (Postman, мобільні).</summary>

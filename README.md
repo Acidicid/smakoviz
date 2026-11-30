@@ -1323,9 +1323,8 @@ Client Credentials (`Platform.Aggregator/Security/ClientCredentials.cs`), кеш
 ### 16.5 Перший запуск
 
 ```powershell
-# 1. Міграції (один раз; Docker не потрібен) — і закомітити папки Migrations/
-./Services/Auth/create-migrations.ps1
-./Platform.IdentityServer/create-migrations.ps1
+# 1. Міграції вже в репозиторії (Services/Auth/Auth.Api/Migrations, Platform.IdentityServer/Migrations/*),
+#    їх згенерував CI (.github/workflows/build-and-migrations.yml); create-migrations.ps1 — для ручного повтору.
 
 # 2. Платформа
 dotnet run --project Platform.AppHost

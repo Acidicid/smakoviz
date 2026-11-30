@@ -1,0 +1,35 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: menu-api
+  labels:
+    app: menu-api
+spec:
+  minReadySeconds: 60
+  replicas: 1
+  selector:
+    matchLabels:
+      app: menu-api
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: menu-api
+    spec:
+      containers:
+      - name: menu-api
+        image: smakoviz/menu-api:v1
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+        - name: https
+          containerPort: 8443
+        envFrom:
+        - configMapRef:
+            name: menu-api-env
+        - secretRef:
+            name: menu-api-secrets
+      terminationGracePeriodSeconds: 180

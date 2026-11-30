@@ -35,13 +35,15 @@ jobs:
         working-directory: Platform.AppHost
         run: |
           set -x
-          aspirate generate --non-interactive --skip-build --disable-secrets -m ./manifest.json \
+          aspirate generate --non-interactive --skip-build --secret-password "$(openssl rand -hex 24)" -m ./manifest.json \
             --image-pull-policy IfNotPresent --include-dashboard \
             --output-path ./aspirate-output --container-registry smakoviz --container-image-tag v1 \
             -pa sql-password=SET_VIA_KUBECTL_SECRET -pa jwt-signing-key=SET_VIA_KUBECTL_SECRET \
             -pa aggregator-client-secret=SET_VIA_KUBECTL_SECRET -pa keycloak-admin-password=SET_VIA_KUBECTL_SECRET
+          ls -la . aspirate-output aspirate-output/menu-api; find aspirate-output -type f -name ".*"
           find aspirate-output -type f | sort
-          for f in $(find aspirate-output -type f | sort | head -60); do echo "=================== $f"; head -60 "$f"; done
+          for f in aspirate-output/kustomization.yaml $(find aspirate-output/menu-api aspirate-output/messaging aspirate-output/sql -type f) $(find aspirate-output -name "*.secrets"); do echo "=================== $f"; sed -E "s/(assword[^=:]*[=:]).{0,6}/\\1<cut>/g" "$f" | head -70; done
+          test -f aspirate-state.json && head -c 1500 aspirate-state.json || true
       - uses: actions/upload-artifact@v4
         with:
           name: aspirate-output

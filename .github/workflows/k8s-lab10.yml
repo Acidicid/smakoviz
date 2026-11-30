@@ -31,25 +31,39 @@ jobs:
         run: |
           dotnet run --no-restore -- --publisher manifest --output-path ./manifest.json
           head -c 3000 manifest.json
-      - name: aspirate generate
+      - name: aspirate generate → Platform.AppHost/aspirate-output
         working-directory: Platform.AppHost
         run: |
-          set -x
-          aspirate generate --non-interactive --skip-build --secret-password "$(openssl rand -hex 24)" -m ./manifest.json \
+          rm -rf aspirate-output/*/ aspirate-output/kustomization.yaml aspirate-output/dashboard.yaml
+          # --skip-build: образи збираються окремо (docker build за Dockerfile-ами);
+          # секретні параметри AppHost — заглушки; реальні значення в git не потрапляють
+          aspirate generate --non-interactive --skip-build --disable-secrets -m ./manifest.json \
             --image-pull-policy IfNotPresent --include-dashboard \
             --output-path ./aspirate-output --container-registry smakoviz --container-image-tag v1 \
-            -pa sql-password=SET_VIA_KUBECTL_SECRET -pa jwt-signing-key=SET_VIA_KUBECTL_SECRET \
-            -pa aggregator-client-secret=SET_VIA_KUBECTL_SECRET -pa keycloak-admin-password=SET_VIA_KUBECTL_SECRET
-          ls -la . aspirate-output aspirate-output/menu-api; find aspirate-output -type f -name ".*"
-          find aspirate-output -type f | sort
-          for f in aspirate-output/kustomization.yaml $(find aspirate-output/menu-api aspirate-output/messaging aspirate-output/sql -type f) $(find aspirate-output -name "*.secrets"); do echo "=================== $f"; sed -E "s/(assword[^=:]*[=:]).{0,6}/\\1<cut>/g" "$f" | head -70; done
-          test -f aspirate-state.json && head -c 1500 aspirate-state.json || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aspirate-output
-          path: Platform.AppHost/aspirate-output
-          include-hidden-files: true
-          if-no-files-found: warn
+            -pa sql-password=SET_VIA_SECRET -pa jwt-signing-key=SET_VIA_SECRET \
+            -pa aggregator-client-secret=SET_VIA_SECRET -pa keycloak-admin-password=SET_VIA_SECRET
+          rm -f aspirate-state.json manifest.json
+      - name: Strip secrets (configMap literals → secretGenerator з .secrets у .gitignore)
+        run: |
+          pip install --quiet pyyaml
+          python3 .github/scripts/aspirate_secrets.py Platform.AppHost/aspirate-output
+          # жодного значення пароля/ключа у файлах, що йдуть у git
+          if grep -rEn "(PASS|PASSWORD|SigningKey|ClientSecret|requirepass [^$])[^=:]*=[^ ]+" Platform.AppHost/aspirate-output --include=*.yaml; then
+            echo "::error::secret value left in aspirate-output"; exit 1; fi
+          # kustomize валідний (тимчасові .secrets із CHANGE_ME, у коміт не йдуть)
+          cp -r Platform.AppHost/aspirate-output /tmp/asp && python3 .github/scripts/aspirate_secrets.py /tmp/asp --dummy >/dev/null
+          kubectl kustomize /tmp/asp > /tmp/all.yaml && grep -c "^kind:" /tmp/all.yaml && grep "^kind:" /tmp/all.yaml | sort | uniq -c
+          find Platform.AppHost/aspirate-output -type f | sort
+          cat Platform.AppHost/aspirate-output/menu-api/kustomization.yaml Platform.AppHost/aspirate-output/messaging/kustomization.yaml
+      - name: Commit aspirate-output
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Platform.AppHost/aspirate-output
+          if git diff --cached --quiet; then echo "aspirate-output unchanged"; else
+            git commit -m "Lab10: Aspir8 manifests (aspirate generate, secrets stripped)"
+            git pull --rebase -q && git push
+          fi
 
   kind:
     runs-on: ubuntu-latest

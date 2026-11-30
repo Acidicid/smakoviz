@@ -7,3 +7,9 @@ obj/
 TestResults/
 appsettings.*.local.json
 .pulumi/
+
+# Лаб. 10: Aspir8 — стан (зашифровані секрети), env-файли секретів, локальна генерація
+Platform.AppHost/aspirate-state.json
+Platform.AppHost/manifest.json
+**/aspirate-output/**/.*.secrets
+Platform.AppHost/aspirate-local/

@@ -1367,3 +1367,23 @@ Invoke-RestMethod "$GW/api/menu/dishes/101" -Headers $k              # 200 (mana
 Invoke-RestMethod -Method Delete "$GW/api/menu/dishes/101" -Headers $k   # 403 (manager без products:delete)
 Invoke-RestMethod "$GW/api/payments" -Headers $k                     # 403 (payments — лише admin)
 ```
+
+## 17. Лаб. 10 — розгортання у Kubernetes (Aspir8 + ручний деплой)
+
+> **Аналогія.** Docker-образ — це «заморожена страва в контейнері»: приготована один раз, розігрівається будь-де однаково.
+> Kubernetes — шеф, якому кажуть не «що робити», а «як має бути» (2 копії Menu API, 1 SQL Server), і він сам це підтримує.
+
+| Частина | Де | Що |
+|---|---|---|
+| 1. Aspir8 | `Platform.AppHost/aspirate-output/` | маніфести з AppHost: Deployment/StatefulSet + Service + ConfigMap для всіх сервісів, Gateway, Aggregator, IdentityServer та інфраструктури; секрети винесено в `.secrets` (у `.gitignore`) |
+| 2. Dockerfile | `Services/Menu/Menu.Api/`, `Platform.ApiGateway/`, `Services/Auth/Auth.Api/` | multi-stage: `sdk:9.0` (restore окремим шаром → build → publish) → `aspnet:9.0`, порт 8080, не-root |
+| 3. Маніфести | `deploy/k8s/` | `*-deployment.yaml` (replicas 2, IfNotPresent, 8080, liveness `/health/live`, readiness `/health/ready`, envFrom), `*-service.yaml` (ClusterIP 80 → 8080), `configmap.yaml` (`services__<name>__http__0`), `infra/` (SQL, RabbitMQ) |
+| 4. Secrets | `deploy/k8s/README.md` | `kubectl create secret generic …` — у репозиторії лише команди, не значення |
+| Health | `Platform.ServiceDefaults/Extensions.cs` | `MapDefaultEndpoints()` мапить `/health`, `/health/live`, `/health/ready` у **всіх** середовищах (не лише Development) |
+
+Menu API — це `catalog-api` з методички (домен SmakoViz: Catalog → Menu).
+Seeding тепер вмикається конфігурацією: `Database__Seed` (Menu) і `Seed__Enabled` (Auth) — у Kubernetes через ConfigMap.
+
+Покрокова перевірка — [`deploy/k8s/README.md`](deploy/k8s/README.md). CI `k8s-lab10` робить те саме в кластері kind:
+збирає 3 образи, створює Secrets, `kubectl apply -k deploy/k8s`, чекає rollout і перевіряє
+`/health/live` → 401 без токена → логін через Gateway → `GET /api/menu/dishes` з токеном.

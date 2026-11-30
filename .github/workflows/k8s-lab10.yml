@@ -35,11 +35,13 @@ jobs:
         working-directory: Platform.AppHost
         run: |
           set -x
-          aspirate generate --non-interactive --skip-build --disable-secrets \
-            --image-pull-policy IfNotPresent --include-dashboard true \
-            --output-path ./aspirate-output \
-            --container-registry smakoviz --container-image-tag v1 || true
-          find aspirate-output -type f | sort | head -100
+          aspirate generate --non-interactive --skip-build --disable-secrets -m ./manifest.json \
+            --image-pull-policy IfNotPresent --include-dashboard \
+            --output-path ./aspirate-output --container-registry smakoviz --container-image-tag v1 \
+            -pa sql-password=SET_VIA_KUBECTL_SECRET -pa jwt-signing-key=SET_VIA_KUBECTL_SECRET \
+            -pa aggregator-client-secret=SET_VIA_KUBECTL_SECRET -pa keycloak-admin-password=SET_VIA_KUBECTL_SECRET
+          find aspirate-output -type f | sort
+          for f in $(find aspirate-output -type f | sort | head -60); do echo "=================== $f"; head -60 "$f"; done
       - uses: actions/upload-artifact@v4
         with:
           name: aspirate-output

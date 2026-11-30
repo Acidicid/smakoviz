@@ -1,0 +1,19 @@
+# SmakoViz · Menu API (catalog-api за методичкою: Catalog → Menu) — Service (ClusterIP, Лаб. 10).
+# Стабільне DNS-ім'я "menu-api" всередині кластера (http://menu-api → порт 80 → контейнер 8080).
+# Аналогія: Service — номер телефону ресторану; хто з двох кухарів (подів) візьме слухавку — вирішує Kubernetes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: menu-api
+  labels:
+    app: menu-api
+    app.kubernetes.io/part-of: smakoviz
+spec:
+  type: ClusterIP
+  selector:
+    app: menu-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

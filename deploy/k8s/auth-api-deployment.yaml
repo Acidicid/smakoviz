@@ -1,0 +1,60 @@
+# SmakoViz · Auth Service (ASP.NET Identity + JWT, Лаб. 09) — Deployment (Лаб. 10, ручний деплой).
+# Аналогія: Deployment — «менеджер зміни», який стежить, щоб на кухні ЗАВЖДИ працювало 2 кухарі (replicas: 2);
+# якщо один «захворів» (liveness не відповідає) — менеджер ставить нового.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-api
+  labels:
+    app: auth-api
+    app.kubernetes.io/part-of: smakoviz
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auth-api
+  template:
+    metadata:
+      labels:
+        app: auth-api
+        app.kubernetes.io/part-of: smakoviz
+    spec:
+      containers:
+        - name: auth-api
+          image: smakoviz/auth-api:v1
+          # образ зібрано локально (docker build) — не тягнути з реєстру, якщо вже є на вузлі
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          # несекретна конфігурація (адреси сервісів, середовище) — ConfigMap;
+          # паролі, рядки підключення, ключ JWT — Secret (створюється kubectl create secret, НЕ лежить у репозиторії)
+          envFrom:
+            - configMapRef:
+                name: auth-api-config
+            - secretRef:
+                name: auth-api-secrets
+          # liveness: «процес живий?» — якщо ні, kubelet перезапускає контейнер
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # readiness: «готовий приймати трафік?» (БД, брокер доступні) — поки ні, Service не шле сюди запити
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 512Mi

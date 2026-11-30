@@ -1,0 +1,19 @@
+# SmakoViz · API Gateway (YARP) — єдина точка входу — Service (ClusterIP, Лаб. 10).
+# Стабільне DNS-ім'я "api-gateway" всередині кластера (http://api-gateway → порт 80 → контейнер 8080).
+# Аналогія: Service — номер телефону ресторану; хто з двох кухарів (подів) візьме слухавку — вирішує Kubernetes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  labels:
+    app: api-gateway
+    app.kubernetes.io/part-of: smakoviz
+spec:
+  type: ClusterIP
+  selector:
+    app: api-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

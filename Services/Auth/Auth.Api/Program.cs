@@ -89,7 +89,9 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
     await DatabaseMigrator.MigrateOrCreateAsync(db, app.Logger);   // Migrations/ — create-migrations.ps1
-    await IdentitySeeder.SeedAsync(scope.ServiceProvider, app.Configuration, app.Environment.IsDevelopment(), app.Logger);
+    // тестові користувачі: у Development — завжди; деінде (Kubernetes, Лаб. 10) — якщо Seed__Enabled=true
+    await IdentitySeeder.SeedAsync(scope.ServiceProvider, app.Configuration,
+        app.Configuration.GetValue("Seed:Enabled", app.Environment.IsDevelopment()), app.Logger);
 }
 
 app.UseMiddleware<CorrelationIdMiddleware>();

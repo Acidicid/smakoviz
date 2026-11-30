@@ -1,0 +1,101 @@
+# Лаб. 10: (1) Aspir8 — генерація Kubernetes-маніфестів з AppHost у Platform.AppHost/aspirate-output/;
+#          (2) ручний деплой deploy/k8s/ у тимчасовий кластер kind + перевірка Gateway → Auth → Menu.
+name: k8s-lab10
+
+on:
+  push:
+    branches: [ "lab-10" ]
+    paths-ignore: [ "Platform.AppHost/aspirate-output/**" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  aspirate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Install Aspir8
+        run: |
+          dotnet tool install --global aspirate
+          aspirate --version || true
+          aspirate generate --help || true
+      - name: Restore
+        run: dotnet restore Platform.slnx
+      - name: Aspire manifest (для огляду)
+        working-directory: Platform.AppHost
+        run: |
+          dotnet run --no-restore -- --publisher manifest --output-path ./manifest.json
+          head -c 3000 manifest.json
+      - name: aspirate generate
+        working-directory: Platform.AppHost
+        run: |
+          set -x
+          aspirate generate --non-interactive --skip-build --disable-secrets \
+            --image-pull-policy IfNotPresent --include-dashboard true \
+            --output-path ./aspirate-output \
+            --container-registry smakoviz --container-image-tag v1 || true
+          find aspirate-output -type f | sort | head -100
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aspirate-output
+          path: Platform.AppHost/aspirate-output
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  kind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images (multi-stage Dockerfiles)
+        run: |
+          docker build -t smakoviz/menu-api:v1    -f Services/Menu/Menu.Api/Dockerfile .
+          docker build -t smakoviz/auth-api:v1    -f Services/Auth/Auth.Api/Dockerfile .
+          docker build -t smakoviz/api-gateway:v1 -f Platform.ApiGateway/Dockerfile .
+          docker images 'smakoviz/*'
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: smakoviz
+      - name: Load images into kind
+        run: for i in menu-api auth-api api-gateway; do kind load docker-image smakoviz/$i:v1 --name smakoviz; done
+      - name: Secrets (kubectl create secret — як у deploy/k8s/README.md)
+        run: |
+          SA='SmakoViz_K8s_2026!'; JWT='smakoviz-k8s-jwt-signing-key-2026-change-me-in-production-64chars!!'; RMQ='smakoviz-rmq-2026'
+          kubectl create secret generic sql-secrets --from-literal=MSSQL_SA_PASSWORD=$SA
+          kubectl create secret generic messaging-secrets --from-literal=RABBITMQ_DEFAULT_USER=smakoviz --from-literal=RABBITMQ_DEFAULT_PASS=$RMQ
+          kubectl create secret generic menu-api-secrets \
+            --from-literal="ConnectionStrings__MenuDb=Server=sql,1433;Database=SmakoViz_Menu;User Id=sa;Password=$SA;TrustServerCertificate=True" \
+            --from-literal="ConnectionStrings__messaging=amqp://smakoviz:$RMQ@messaging:5672" \
+            --from-literal="Jwt__SigningKey=$JWT"
+          kubectl create secret generic auth-api-secrets \
+            --from-literal="ConnectionStrings__IdentityDb=Server=sql,1433;Database=SmakoViz_Identity;User Id=sa;Password=$SA;TrustServerCertificate=True" \
+            --from-literal="Jwt__SigningKey=$JWT" --from-literal='Seed__AdminPassword=Admin#2026' --from-literal='Seed__UserPassword=Olena#2026'
+          kubectl create secret generic api-gateway-secrets --from-literal="Jwt__SigningKey=$JWT"
+      - name: Apply manifests
+        run: |
+          kubectl apply -k deploy/k8s
+          kubectl rollout status deploy/sql --timeout=300s
+          kubectl rollout status deploy/messaging --timeout=300s
+          for d in auth-api menu-api api-gateway; do kubectl rollout status deploy/$d --timeout=420s; done
+          kubectl get deploy,pods,svc,endpoints -o wide
+      - name: Smoke test via port-forward
+        run: |
+          kubectl port-forward service/api-gateway 8080:80 > /tmp/pf.log 2>&1 &
+          sleep 5
+          curl -fsS http://localhost:8080/health/live; echo
+          curl -fsS http://localhost:8080/health/ready; echo
+          echo "--- without token (expect 401)"; curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/menu/dishes
+          TOKEN=$(curl -fsS http://localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+            -d '{"login":"admin@smakoviz.local","password":"Admin#2026"}' | jq -r .accessToken)
+          test -n "$TOKEN" && test "$TOKEN" != null
+          curl -fsS http://localhost:8080/api/menu/dishes -H "Authorization: Bearer $TOKEN" | head -c 800; echo
+      - name: Diagnostics
+        if: always()
+        run: |
+          kubectl get pods -o wide
+          for d in auth-api menu-api api-gateway; do echo "===== $d"; kubectl logs deploy/$d --tail=60 || true; done
+          kubectl describe pods -l app=menu-api | tail -40

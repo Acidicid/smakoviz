@@ -144,7 +144,8 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
     await db.Database.MigrateAsync();
     await ProcessedEventStore.EnsureCreatedAsync(db);   // Лаб. 08: таблиця ідемпотентності споживача
 
-    if (!app.Environment.IsProduction() && app.Configuration.GetValue("Database:Seed", true))
+    // Лаб. 10: у Production за замовчуванням вимкнено; у Kubernetes вмикається ConfigMap-ом (Database__Seed=true)
+    if (app.Configuration.GetValue("Database:Seed", !app.Environment.IsProduction()))
         await DbInitializer.SeedAsync(db, app.Logger);
 }
 

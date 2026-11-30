@@ -4,3 +4,6 @@
 **/*.user
 .git/
 docs/
+**/aspirate-output/
+infra/
+deploy/

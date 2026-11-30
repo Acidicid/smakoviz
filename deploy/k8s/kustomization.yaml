@@ -1,0 +1,13 @@
+# kubectl apply -k deploy/k8s — застосувати все одним махом (Secrets створюються окремо, див. README.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - infra/sql.yaml
+  - infra/messaging.yaml
+  - configmap.yaml
+  - menu-api-deployment.yaml
+  - menu-api-service.yaml
+  - auth-api-deployment.yaml
+  - auth-api-service.yaml
+  - api-gateway-deployment.yaml
+  - api-gateway-service.yaml

@@ -1,36 +1,36 @@
 # =====================================================================
-# SmakoViz · Menu API — образ контейнера (multi-stage).
-# Збирати з КОРЕНЯ репозиторію (там Directory.Build.props):
-#   docker build -f Services/Menu/Menu.Api/Dockerfile -t smakoviz/menu-api .
-#   docker run -p 8080:8080 -e ConnectionStrings__MenuDb="Server=host.docker.internal,1433;..." smakoviz/menu-api
+# SmakoViz · Menu API (catalog) — багатоетапний образ (Лаб. 10). Збирати з КОРЕНЯ репозиторію:
+#   docker build -t :v1 -f Services/Menu/Menu.Api/Dockerfile .
+# Етап build — SDK (~800 МБ) лише компілює; фінальний образ aspnet (~200 МБ) містить тільки результат publish.
+# Аналогія: на кухні (SDK) готують, а клієнту виносять лише тарілку (aspnet), без плити й каструль.
 # =====================================================================
 
-# ---------- 1. Збірка ----------
+# ---------- Етап 1: build (спершу ЛИШЕ .csproj → restore кешується окремим шаром) ----------
 FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /src
+COPY ["Directory.Build.props", "./"]
+COPY ["Platform.ServiceDefaults/Platform.ServiceDefaults.csproj", "Platform.ServiceDefaults/"]
+COPY ["Platform.EventBus/Platform.EventBus.csproj", "Platform.EventBus/"]
+COPY ["Services/Menu/Menu.Domain/Menu.Domain.csproj", "Services/Menu/Menu.Domain/"]
+COPY ["Services/Menu/Menu.Dal/Menu.Dal.csproj", "Services/Menu/Menu.Dal/"]
+COPY ["Services/Menu/Menu.Bll/Menu.Bll.csproj", "Services/Menu/Menu.Bll/"]
+COPY ["Services/Menu/Menu.Api/Menu.Api.csproj", "Services/Menu/Menu.Api/"]
+RUN dotnet restore "Services/Menu/Menu.Api/Menu.Api.csproj"
 
-# спершу лише файли проєктів → restore кешується, поки не змінились залежності
-COPY Directory.Build.props ./
-COPY Platform.ServiceDefaults/Platform.ServiceDefaults.csproj Platform.ServiceDefaults/
-COPY Platform.EventBus/Platform.EventBus.csproj Platform.EventBus/
-COPY Services/Menu/Menu.Domain/Menu.Domain.csproj Services/Menu/Menu.Domain/
-COPY Services/Menu/Menu.Dal/Menu.Dal.csproj       Services/Menu/Menu.Dal/
-COPY Services/Menu/Menu.Bll/Menu.Bll.csproj       Services/Menu/Menu.Bll/
-COPY Services/Menu/Menu.Api/Menu.Api.csproj       Services/Menu/Menu.Api/
-RUN dotnet restore Services/Menu/Menu.Api/Menu.Api.csproj
+# тепер увесь код: зміна .cs не скидає кеш restore — пакети не завантажуються заново
+COPY . .
+WORKDIR "/src/Services/Menu/Menu.Api"
+RUN dotnet build "Menu.Api.csproj" -c Release -o /app/build --no-restore
 
-COPY Platform.ServiceDefaults/ Platform.ServiceDefaults/
-COPY Platform.EventBus/ Platform.EventBus/
-COPY Services/Menu/ Services/Menu/
-RUN dotnet publish Services/Menu/Menu.Api/Menu.Api.csproj -c Release -o /app/publish --no-restore
+# ---------- Етап 2: publish ----------
+FROM build AS publish
+RUN dotnet publish "Menu.Api.csproj" -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
-# ---------- 2. Рантайм (без SDK — менший образ) ----------
+# ---------- Етап 3: final — лише рантайм ASP.NET Core ----------
 FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
 WORKDIR /app
-ENV ASPNETCORE_URLS=http://+:8080 \
-    ASPNETCORE_ENVIRONMENT=Production
+# образи .NET 8+ слухають порт 8080 (ASPNETCORE_HTTP_PORTS=8080) і мають не-root користувача app
 EXPOSE 8080
-COPY --from=build /app/publish .
-# не root-користувач (є в офіційних образах .NET 8+)
-USER app
+COPY --from=publish /app/publish .
+USER $APP_UID
 ENTRYPOINT ["dotnet", "Menu.Api.dll"]

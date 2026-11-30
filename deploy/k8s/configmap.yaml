@@ -1,0 +1,51 @@
+# SmakoViz · ConfigMaps (Лаб. 10) — НЕСЕКРЕТНА конфігурація, яка підключається в поди через envFrom.configMapRef.
+#
+# Service Discovery без Aspire: у розробці AppHost сам передає змінні services__<name>__http__0.
+# У Kubernetes їх задаємо тут, а значення — це DNS-імена ClusterIP-сервісів (menu-api → http://menu-api:80).
+# Аналогія: ConfigMap — «телефонна книга» на стіні кухні: код Gateway шукає "http://menu-api",
+# а книга підказує, за яким номером (адресою Service) реально дзвонити.
+#
+# Секрети (рядки підключення, паролі, ключ підпису JWT) тут НЕ зберігаються — див. README.md (kubectl create secret).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-gateway-config
+  labels:
+    app: api-gateway
+    app.kubernetes.io/part-of: smakoviz
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  # маршрути YARP (Platform.ApiGateway/appsettings.json) мають Address "http://<ім'я-сервісу>"
+  services__menu-api__http__0: "http://menu-api"
+  services__auth-api__http__0: "http://auth-api"
+  services__delivery-api__http__0: "http://delivery-api"
+  services__reviews-api__http__0: "http://reviews-api"
+  services__payments-api__http__0: "http://payments-api"
+  services__aggregator__http__0: "http://aggregator"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: menu-api-config
+  labels:
+    app: menu-api
+    app.kubernetes.io/part-of: smakoviz
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  # EF Core: застосувати міграції при старті й наповнити довідник страв (демо-кластер)
+  Database__MigrateOnStartup: "true"
+  Database__Seed: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auth-api-config
+  labels:
+    app: auth-api
+    app.kubernetes.io/part-of: smakoviz
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  # тестові користувачі для перевірки (паролі — у Secret auth-api-secrets)
+  Seed__Enabled: "true"
+  Seed__AdminEmail: "admin@smakoviz.local"
+  Seed__UserEmail: "olena@smakoviz.local"

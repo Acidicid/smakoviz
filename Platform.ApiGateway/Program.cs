@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Text;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 using Yarp.ReverseProxy.Model;
 
 // =====================================================================
@@ -19,25 +16,12 @@ builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .AddServiceDiscoveryDestinationResolver();   // http://menu-api → реальна адреса від Aspire
 
-// ---------- JWT (підготовка до автентифікації) ----------
-// Токен перевіряється на шлюзі; маршрут вимагає його, лише якщо в ReverseProxy:Routes:<id>:AuthorizationPolicy
-// вказано "authenticated". За замовчуванням політика "default" (anonymous) — лабораторні запити йдуть без токена.
-var jwt = builder.Configuration.GetSection("Jwt");
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidIssuer = jwt["Issuer"],
-            ValidAudience = jwt["Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt["SigningKey"] ?? new string('x', 32))),
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true
-        };
-    });
+// ---------- Лаб. 09: JWT у Gateway ----------
+// Gateway перевіряє підпис, issuer і термін дії токена ДО проксування (Auth Service, IdentityServer, Keycloak) —
+// запит без валідного токена не дійде до сервісу. Аудиторію (orders-api, products-api…) перевіряє кінцевий сервіс.
+// Маршрути з "AuthorizationPolicy": "authenticated" (appsettings.json) вимагають токен; /api/auth/** — анонімні
+// (там токен саме отримують), читання відгуків — публічне.
+builder.AddPlatformAuthentication(audience: null);
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("authenticated", policy => policy.RequireAuthenticatedUser());
 
@@ -91,7 +75,7 @@ app.MapDefaultEndpoints();
 app.MapGet("/", () => Results.Ok(new
 {
     service = "SmakoViz API Gateway",
-    routes = new[] { "/api/delivery/**", "/api/menu/**", "/api/reviews/**", "/api/aggregator/**" }
+    routes = new[] { "/api/auth/**", "/api/users/**", "/api/delivery/**", "/api/menu/**", "/api/reviews/**", "/api/payments/**", "/api/aggregator/**" }
 })).ExcludeFromDescription();
 
 app.Run();

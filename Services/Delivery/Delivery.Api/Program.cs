@@ -2,6 +2,7 @@ using Delivery.Api.HealthChecks;
 using Delivery.Api.IntegrationEvents;
 using Delivery.Api.Infrastructure;
 using Delivery.Api.Metrics;
+using Delivery.Api.Security;
 using Delivery.Bll.Caching;
 using Delivery.Bll.Mapping;
 using Delivery.Bll.Services;
@@ -16,6 +17,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 // ---------- Лаб. 05: ServiceDefaults — Serilog, OpenTelemetry, health checks, service discovery ----------
 builder.AddServiceDefaults();
+
+// ---------- Лаб. 09: JWT від Auth Service / IdentityServer / Keycloak; аудиторія — orders-api ----------
+builder.AddPlatformAuthentication(audience: "orders-api");
+builder.Services.AddScopePolicies("orders.read", "orders.write");   // gRPC для Aggregator (Client Credentials)
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();         // claims → аудит у BLL (ChangedBy, лог «placed by»)
 
 // ---------- Рядок підключення ----------
 // appsettings.json → ConnectionStrings:DeliveryDb; перевизначається змінною оточення
@@ -106,6 +112,39 @@ builder.Services.AddSwaggerGen(options =>
 {
     var xml = Path.Combine(AppContext.BaseDirectory, "Delivery.Api.xml");
     if (File.Exists(xml)) options.IncludeXmlComments(xml);
+
+    // Лаб. 09: кнопка Authorize — вставити access-токен (Auth Service / IdentityServer / Keycloak)
+    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    {
+        Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT"
+    });
+    options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
+    {
+        [new Microsoft.OpenApi.Models.OpenApiSecurityScheme { Reference = new Microsoft.OpenApi.Models.OpenApiReference
+            { Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme, Id = "Bearer" } }] = []
+    });
+
+    // Лаб. 09, Ч.2: вхід через IdentityServer прямо зі Swagger — публічний клієнт "swagger", Authorization Code + PKCE
+    var authority = builder.Configuration["Authentication:IdentityServer:Authority"];
+    if (!string.IsNullOrWhiteSpace(authority))
+    {
+        options.AddSecurityDefinition("oauth2", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+        {
+            Type = Microsoft.OpenApi.Models.SecuritySchemeType.OAuth2,
+            Flows = new Microsoft.OpenApi.Models.OpenApiOAuthFlows
+            {
+                AuthorizationCode = new Microsoft.OpenApi.Models.OpenApiOAuthFlow
+                {
+                    AuthorizationUrl = new Uri($"{authority}/connect/authorize"),
+                    TokenUrl = new Uri($"{authority}/connect/token"),
+                    Scopes = new Dictionary<string, string>
+                    {
+                        ["openid"] = "OpenID", ["orders.read"] = "Читання замовлень", ["orders.write"] = "Зміна замовлень"
+                    }
+                }
+            }
+        });
+    }
 });
 
 var app = builder.Build();
@@ -124,8 +163,15 @@ app.UseStatusCodePages();   // 404 на неіснуючий маршрут те
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options =>
+    {
+        options.OAuthClientId("swagger");   // публічний клієнт IdentityServer: без секрету,
+        options.OAuthUsePkce();             // але з PKCE
+    });
 }
+
+app.UseAuthentication();   // Лаб. 09
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapGrpcService<DeliveryGrpcService>();   // Лаб. 06: Protos/delivery.proto

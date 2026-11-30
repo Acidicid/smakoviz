@@ -1,0 +1,22 @@
+@page
+@model Platform.IdentityServer.Pages.Account.Login.IndexModel
+<h1>Вхід у SmakoViz</h1>
+@if (Model.ClientName is not null)
+{
+    <p class="muted">Застосунок <strong>@Model.ClientName</strong> просить вас увійти.</p>
+}
+<form method="post">
+    <input type="hidden" asp-for="Input.ReturnUrl" />
+    <div asp-validation-summary="All" class="error"></div>
+
+    <label asp-for="Input.Username">Ім'я користувача</label>
+    <input asp-for="Input.Username" autofocus autocomplete="username" />
+
+    <label asp-for="Input.Password">Пароль</label>
+    <input asp-for="Input.Password" type="password" autocomplete="current-password" />
+
+    <label><input asp-for="Input.RememberLogin" /> Запам'ятати мене</label>
+
+    <button class="primary" name="Input.Button" value="login">Увійти</button>
+    <button name="Input.Button" value="cancel">Скасувати</button>
+</form>

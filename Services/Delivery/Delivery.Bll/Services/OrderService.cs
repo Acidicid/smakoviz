@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Delivery.Bll.Services;
 
-public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderService> logger) : IOrderService
+public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderService> logger, ICurrentUser currentUser) : IOrderService
 {
     /// <summary>
     /// Власні spans бізнес-операцій (Лаб. 05). Ім'я джерела підключене в ServiceDefaults через AddSource("SmakoViz.*"),
@@ -101,7 +101,7 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
                 RestaurantId = restaurantIds[0],
                 RestaurantName = input.RestaurantName.Trim(),
                 DeliveryFee = deliveryFee,
-                CreatedBy = ServiceGuards.CurrentUser,
+                CreatedBy = currentUser.Name,
                 Details = new DeliveryDetails
                 {
                     Address = input.Address.Trim(),
@@ -116,7 +116,7 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
             //    (страву могли зняти з продажу між кроком 2 і цим моментом).
             foreach (var item in input.Items)
                 await uow.Orders.AddLineAsync(orderId, item.DishId, item.Quantity, item.Comment,
-                    ServiceGuards.CurrentUser, ct);
+                    currentUser.Name, ct);
 
             await uow.CommitAsync(ct);
         }
@@ -131,8 +131,8 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
         activity?.SetTag("order.status", placed.Status);
         // Бізнес-подія: лише ідентифікатори й суми — без адреси й телефону (персональні дані)
         logger.LogInformation(
-            "Order {OrderId} ({OrderNumber}) placed by customer {CustomerId}: {ItemsCount} items, total {TotalAmount}, status {Status}",
-            orderId, placed.OrderNumber, placed.CustomerId, placed.Lines.Count, placed.TotalAmount, placed.Status);
+            "Order {OrderId} ({OrderNumber}) placed by {PlacedBy} for customer {CustomerId}: {ItemsCount} items, total {TotalAmount}, status {Status}",
+            orderId, placed.OrderNumber, currentUser.Name, placed.CustomerId, placed.Lines.Count, placed.TotalAmount, placed.Status);
 
         return new PlaceOrderResult(placed, Created: true);
     }
@@ -142,7 +142,7 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
         // usp_Order_AddLine — сама по собі транзакція: позиція + перерахунок суми.
         // 50001 → 404, 50004 (не Placed / недоступна / інший ресторан) → 422
         await uow.Orders.AddLineAsync(orderId, input.DishId, input.Quantity, input.Comment,
-            ServiceGuards.CurrentUser, ct);
+            currentUser.Name, ct);
         return await GetByIdAsync(orderId, ct);
     }
 
@@ -156,7 +156,7 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
 
         // Допустимість переходу перевіряє процедура: повторне підтвердження → 50002 → 409.
         // RowVersion, прочитаний вище, захищає від зміни замовлення між читанням і записом.
-        await uow.Orders.ChangeStatusAsync(orderId, OrderStatus.Confirmed, ServiceGuards.CurrentUser,
+        await uow.Orders.ChangeStatusAsync(orderId, OrderStatus.Confirmed, currentUser.Name,
             "Confirmed by restaurant", order.RowVersion, ct);
 
         logger.LogInformation("Order {OrderId} confirmed, {ItemsCount} items, status {Status}",
@@ -165,7 +165,7 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
 
     public Task CancelAsync(long orderId, string? reason, CancellationToken ct = default) =>
         // Cancelled дозволено лише з Placed/Confirmed — інакше процедура кидає 50002 → 409
-        uow.Orders.ChangeStatusAsync(orderId, OrderStatus.Cancelled, ServiceGuards.CurrentUser,
+        uow.Orders.ChangeStatusAsync(orderId, OrderStatus.Cancelled, currentUser.Name,
             reason ?? "Cancelled by customer", null, ct);
 
     public async Task ChangeStatusAsync(long orderId, ChangeOrderStatusDto input, CancellationToken ct = default)
@@ -179,7 +179,7 @@ public sealed class OrderService(IUnitOfWork uow, IMapper mapper, ILogger<OrderS
 
         var rowVersion = input.RowVersion is null ? null : ServiceGuards.RowVersion(input.RowVersion);
 
-        await uow.Orders.ChangeStatusAsync(orderId, input.Status, ServiceGuards.CurrentUser,
+        await uow.Orders.ChangeStatusAsync(orderId, input.Status, currentUser.Name,
             input.Reason, rowVersion, ct);
 
         logger.LogInformation("Order {OrderId} status changed to {Status}", orderId, input.Status);

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reviews.Application.Commands.Reviews.AddComment;
 using Reviews.Application.Commands.Reviews.CreateReview;
@@ -57,6 +58,7 @@ public class ReviewsController : ApiControllerBase
     /// Залишити відгук → 201, Location: /api/reviews/{рядковий ObjectId}.
     /// Повторний відгук того ж клієнта на ту саму ціль → 400 (валідатор) або 409 (unique-індекс).
     /// </summary>
+    [Authorize]   // Лаб. 09: запис — лише з токеном (читання публічне)
     [HttpPost]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -71,6 +73,7 @@ public class ReviewsController : ApiControllerBase
     /// Редагувати відгук. Очікувана версія — у заголовку If-Match (значення ETag з GET) або в тілі;
     /// якщо документ уже змінили — 409.
     /// </summary>
+    [Authorize]   // Лаб. 09: запис — лише з токеном (читання публічне)
     [HttpPut("{id}")]
     [ProducesResponseType<ReviewDetailsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -85,6 +88,7 @@ public class ReviewsController : ApiControllerBase
     }
 
     /// <summary>Видалити відгук (If-Match — необов'язково).</summary>
+    [Authorize]   // Лаб. 09: запис — лише з токеном (читання публічне)
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -97,6 +101,7 @@ public class ReviewsController : ApiControllerBase
     }
 
     /// <summary>Додати коментар (вкладений масив comments).</summary>
+    [Authorize]   // Лаб. 09: запис — лише з токеном (читання публічне)
     [HttpPost("{id}/comments")]
     [ProducesResponseType<ReviewDetailsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

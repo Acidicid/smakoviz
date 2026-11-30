@@ -1,0 +1,42 @@
+# Auth Service через Gateway. Спершу: dotnet run --project Platform.AppHost
+@GW = http://localhost:5000
+
+### 1. Реєстрація (роль User). У Development відповідь містить verificationLink — відкрий його
+POST {{GW}}/api/auth/register
+Content-Type: application/json
+
+{ "email": "andrii@example.com", "userName": "andrii", "password": "Andrii#2026", "fullName": "Андрій М." }
+
+### 2. Вхід до підтвердження email → 403 "Email not confirmed"
+POST {{GW}}/api/auth/login
+Content-Type: application/json
+
+{ "login": "andrii", "password": "Andrii#2026" }
+
+### 3. Вхід адміністратора (seed, Development). Access — у тілі, refresh — у cookie smakoviz_refresh
+# @name login
+POST {{GW}}/api/auth/login
+Content-Type: application/json
+
+{ "login": "admin@smakoviz.local", "password": "Admin#2026" }
+
+### 4. Поточний користувач
+GET {{GW}}/api/auth/me
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 5. Оновлення пари токенів (cookie надсилається автоматично; старий refresh відкликається)
+POST {{GW}}/api/auth/refresh-token
+
+### 6. Список користувачів — лише Admin
+GET {{GW}}/api/users
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 7. Забули пароль → посилання в лозі auth-api (Dashboard → Structured logs, "EMAIL to")
+POST {{GW}}/api/auth/forgot-password
+Content-Type: application/json
+
+{ "email": "olena@smakoviz.local" }
+
+### 8. Вихід (відкликає refresh-токен і видаляє cookie)
+POST {{GW}}/api/auth/logout
+Authorization: Bearer {{login.response.body.accessToken}}

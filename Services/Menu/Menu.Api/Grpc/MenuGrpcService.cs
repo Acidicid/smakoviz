@@ -11,6 +11,9 @@ namespace Menu.Grpc;
 /// а доменні винятки — у RpcException з правильним кодом (NotFound / InvalidArgument / FailedPrecondition),
 /// а не загальний Internal.
 /// </summary>
+// Лаб. 09, Ч.2: внутрішній gRPC викликає лише Aggregator з токеном IdentityServer (Client Credentials) —
+// політика за scope: токен має містити scope "products.read".
+[Microsoft.AspNetCore.Authorization.Authorize(Policy = "scope:products.read")]
 public sealed class MenuGrpcService(
     IRestaurantService restaurants,
     IDishService dishes,

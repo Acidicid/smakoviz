@@ -11,12 +11,14 @@ namespace Menu.Api.Controllers;
 public class CategoriesController(ICategoryService categories) : ControllerBase
 {
     /// <summary>Усі категорії + кількість доступних страв у кожній.</summary>
+    [RequirePermission("products:read")]
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<CategoryWithStatsDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<CategoryWithStatsDto>>> GetAll(CancellationToken ct)
         => Ok(await categories.GetAllAsync(ct));
 
     /// <summary>Категорія за Id.</summary>
+    [RequirePermission("products:read")]
     [HttpGet("{id:int}")]
     [ProducesResponseType<CategoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -24,6 +26,7 @@ public class CategoriesController(ICategoryService categories) : ControllerBase
         => Ok(await categories.GetByIdAsync(id, ct));
 
     /// <summary>Створити категорію. Зайнята назва чи slug — 409.</summary>
+    [RequirePermission("products:create")]
     [HttpPost]
     [ProducesResponseType<CategoryDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -35,6 +38,7 @@ public class CategoriesController(ICategoryService categories) : ControllerBase
     }
 
     /// <summary>Страви, додані в категорію за останні N днів (поле AddedAt проміжної сутності).</summary>
+    [RequirePermission("products:read")]
     [HttpGet("{slug}/recent")]
     [ProducesResponseType<IReadOnlyList<DishListItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -44,6 +48,7 @@ public class CategoriesController(ICategoryService categories) : ControllerBase
         => Ok(await categories.GetRecentlyAddedAsync(slug, days, ct));
 
     /// <summary>Рекомендовані страви категорії (поле IsFeatured проміжної сутності).</summary>
+    [RequirePermission("products:read")]
     [HttpGet("{id:int}/featured")]
     [ProducesResponseType<IReadOnlyList<DishListItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

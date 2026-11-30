@@ -23,6 +23,10 @@ var builder = WebApplication.CreateBuilder(args);
 // ---------- Лаб. 05: ServiceDefaults — Serilog, OpenTelemetry, health checks, service discovery ----------
 builder.AddServiceDefaults();
 
+// ---------- Лаб. 09: JWT від Auth Service / IdentityServer / Keycloak; аудиторія — products-api ----------
+builder.AddPlatformAuthentication(audience: "products-api");
+builder.Services.AddScopePolicies("products.read", "products.write");   // gRPC для Aggregator (Client Credentials)
+
 // ---------- EF Core ----------
 // Рядок підключення: appsettings.json → ConnectionStrings:MenuDb (Aspire передає ConnectionStrings__MenuDb)
 var connectionString = builder.Configuration.GetConnectionString("MenuDb")
@@ -114,6 +118,16 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    // Лаб. 09: кнопка Authorize — вставити access-токен (Auth Service / IdentityServer / Keycloak)
+    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    {
+        Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT"
+    });
+    options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
+    {
+        [new Microsoft.OpenApi.Models.OpenApiSecurityScheme { Reference = new Microsoft.OpenApi.Models.OpenApiReference
+            { Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme, Id = "Bearer" } }] = []
+    });
     var xml = Path.Combine(AppContext.BaseDirectory, "Menu.Api.xml");
     if (File.Exists(xml)) options.IncludeXmlComments(xml);
 });
@@ -152,6 +166,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseAuthentication();   // Лаб. 09
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapGrpcService<MenuGrpcService>();   // Лаб. 06: Protos/menu.proto

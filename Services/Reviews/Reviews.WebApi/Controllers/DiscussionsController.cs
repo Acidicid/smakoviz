@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reviews.Application.Commands.Discussions.CreateDiscussion;
 using Reviews.Application.Commands.Discussions.PostMessage;
@@ -33,6 +34,7 @@ public class DiscussionsController : ApiControllerBase
         => Ok(await Sender.Send(new GetDiscussionMessagesQuery(id, page, pageSize), ct));
 
     /// <summary>Відкрити обговорення (за бажанням — біля відгуку reviewId) → 201.</summary>
+    [Authorize]   // Лаб. 09: запис — лише з токеном (читання публічне)
     [HttpPost]
     [ProducesResponseType<CreatedResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -44,6 +46,7 @@ public class DiscussionsController : ApiControllerBase
     }
 
     /// <summary>Написати повідомлення → 201.</summary>
+    [Authorize]   // Лаб. 09: запис — лише з токеном (читання публічне)
     [HttpPost("{id}/messages")]
     [ProducesResponseType<MessageDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

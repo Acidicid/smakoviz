@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pulumi-проєкт (окремий життєвий цикл: pulumi preview / pulumi up), тому НЕ входить у Platform.slnx. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SmakoViz.Keycloak</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Pulumi" Version="3.*" />
+    <PackageReference Include="Pulumi.Keycloak" Version="6.*" />
+  </ItemGroup>
+</Project>

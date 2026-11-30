@@ -11,6 +11,7 @@
 | Лаб. 06 | Кешування L1 (IMemoryCache) + L2 (Redis), gRPC-контракти й сервіси, Aggregator на gRPC, метрики кешу | [розділ 13](#13-лаб-06--grpc-і-кешування-l1--l2) |
 | Лаб. 07 | Resilience (retry, circuit breaker, таймаути; критичні vs некритичні), бізнес-метрики, health checks (live / ready) | [розділ 14](#14-лаб-07--resilience-метрики-health-checks) |
 | Лаб. 08 | RabbitMQ: integration events, topic exchange + DLX/DLQ, ідемпотентні споживачі, реплікація копій, traceparent через брокер | [розділ 15](#15-лаб-08--інтеграційні-події-через-rabbitmq) |
+| Лаб. 09 | Автентифікація й авторизація: Auth Service (ASP.NET Identity + JWT), Duende IdentityServer, Keycloak + Pulumi, permission-based доступ | [розділ 16](#16-лаб-09--автентифікація-та-авторизація) |
 
 ## 1. Предметна область
 
@@ -206,6 +207,10 @@ Services/*/*.Api/Metrics/       бізнес-метрики (Meter = назва 
 Services/*/*.Api/HealthChecks/  SQL Server (SELECT 1), Redis (PING, Degraded)                         (Лаб. 07)
 Platform.Aggregator/Resilience/, HealthChecks/  політики критичних/некритичних клієнтів, gRPC health    (Лаб. 07)
 Platform.EventBus/   RabbitMQ: топологія (topic + DLX/DLQ), IEventPublisher, consumer (BackgroundService)  (Лаб. 08)
+Platform.IdentityServer/  Duende IdentityServer: clients, scopes, Quickstart UI, 3 EF-контексти        (Лаб. 09)
+Services/Auth/Auth.Api/     ASP.NET Identity + JWT (access 15 хв / refresh 7 днів), Migrations/       (Лаб. 09)
+Services/Payments/Payments.Api/  демо-сервіс: [RequirePermission] на кожному ендпоінті                 (Лаб. 09)
+infra/keycloak/      Pulumi (C#): realm, resource servers, ролі, клієнти, користувачі                  (Лаб. 09)
 Services/*/*.Api/IntegrationEvents/  події, publisher-декоратори, обробники                             (Лаб. 08)
 Services/
   Delivery/          мікросервіс «Доставка» = Проєкт №1 (ADO.NET + Dapper)     (Лаб. 02)
@@ -1176,3 +1181,190 @@ outbox тією ж транзакцією, а фоновий процес від
 5. **DLQ:** Publish message у `smakoviz.events` з routing key `delivery.order.placed` і тілом `not json` →
    повідомлення в `menu-api.events.dlq`, у лозі `sent to DLQ … invalid JSON`.
 6. **Повтори:** зупини SQL Server → зміни ціну страви → у лозі «Доставки» `retry 1/2`, `retry 2/2`, потім DLQ.
+
+## 16. Лаб. 09 — автентифікація та авторизація
+
+### 16.1 Три постачальники токенів, одна перевірка
+
+```
+              ┌──────────── Auth Service (Ч.1) ──────────┐  HS256, iss = smakoviz-auth
+ клієнт ──────┼──────────── IdentityServer (Ч.2) ────────┼─► JWT ─► Gateway :5000 (перевіряє підпис/термін)
+              └──────────── Keycloak realm smakoviz (Ч.3)┘                │
+                                                                          ▼
+          delivery-api (orders-api) · menu-api (products-api) · payments-api · reviews-api
+          схема "Platform" обирає перевірку за iss токена → [RequirePermission("orders:read")] на кожному ендпоінті
+```
+
+Спільний код — `Platform.ServiceDefaults/Authentication.cs`:
+- `AddPlatformAuthentication(audience)` реєструє три схеми JWT Bearer і policy scheme, яка обирає між ними за `iss`.
+- `PermissionRequirement`, `PermissionAuthorizationHandler` і `[RequirePermission]` дають єдину модель дозволів `resource:scope`. Дозволи беруться з:
+
+| Постачальник токена | Звідки дозволи |
+|---|---|
+| Keycloak | `authorization.permissions` (mapper клієнтських ролей) або RPT-формат |
+| Auth Service | claims `permissions`, видані за роллю |
+| IdentityServer | scopes: `orders.read`, `orders.write` |
+| будь-який | роль `admin` — усі дозволи |
+
+- `AddScopePolicies(...)` додає політики `scope:orders.read` для gRPC, який викликає Aggregator.
+
+| Сервіс | Аудиторія | REST | gRPC (Aggregator) |
+|---|---|---|---|
+| delivery-api | `orders-api` | `[RequirePermission("orders:read/create/update/delete")]` | `scope:orders.read` |
+| menu-api | `products-api` | `[RequirePermission("products:…")]` | `scope:products.read` |
+| payments-api | `payments-api` | `[RequirePermission("payments:…")]` — лише admin | — |
+| reviews-api | `reviews-api` | читання публічне, запис — `[Authorize]` | `scope:reviews.read` |
+
+### 16.2 Ч.1 — Auth Service (ASP.NET Identity + JWT)
+
+**Сервіс і база.** `Services/Auth/Auth.Api` використовує окрему базу `IdentityDb` (Aspire, `SmakoViz_Identity`), класи
+`ApplicationUser` і `AuthDbContext : IdentityDbContext`.
+
+**`AddIdentity`:**
+- пароль: від 8 символів, цифра, великі й малі літери, спецсимвол;
+- lockout: 5 невдалих спроб → блокування на 15 хв;
+- `RequireConfirmedEmail`.
+
+**Токени** (`TokenService`):
+- **access** живе 15 хв і містить claims `sub`, `username`, `email`, `role`, `permissions`, `jti`;
+- **refresh** живе 7 днів. У БД (таблиця `RefreshTokens`) зберігається **SHA-256-хеш** з датами створення, закінчення й відкликання;
+- **ротація**: при оновленні старий токен відкликається, а новий записується в `ReplacedByTokenId`;
+- **reuse detection**: якщо пред'явлено вже відкликаний токен, відкликаються **всі** сесії користувача;
+- refresh передається лише в cookie `smakoviz_refresh` (HttpOnly, Secure, SameSite=Strict, Path=/api/auth).
+
+**Ендпоінти `/api/auth`:**
+
+| Метод | Що робить |
+|---|---|
+| `POST register` | реєстрація з роллю User |
+| `POST login` | access у тілі, refresh у cookie |
+| `POST refresh-token` | нова пара токенів, старий refresh відкликається |
+| `POST revoke-token` | відкликає refresh-токен |
+| `POST logout` | вихід (`?allDevices=true` — з усіх пристроїв) |
+| `GET verify-email` | підтвердження email |
+| `POST resend-verification` | повторний лист підтвердження |
+| `POST forgot-password` | лист з одноразовим токеном скидання |
+| `POST reset-password` | новий пароль + відкликання всіх refresh-токенів |
+| `POST change-password` | зміна пароля |
+| `GET me` | поточний користувач |
+
+Листи пише в лог `LoggingEmailSender`: шукай у Dashboard → Structured logs рядок `EMAIL to …`.
+
+**`/api/users`:**
+- admin-ендпоінти позначені `[Authorize(Roles = "Admin")]`: список, ролі, lock, unlock, видалення;
+- owner-ендпоінти (`GET/PUT {id}`) звіряють `sub` токена з `id`.
+
+Ролі `User` і `Admin` створюються при старті. У Development також створюються тестові користувачі:
+- `admin@smakoviz.local / Admin#2026`;
+- `olena@smakoviz.local / Olena#2026`.
+
+**Gateway:**
+- маршрути `/api/auth/**` (анонімні) і `/api/users/**`, `/api/payments/**` ведуть на `auth-api` і `payments-api`;
+- для delivery, menu, payments, users і aggregator діє `AuthorizationPolicy: authenticated`, і JWT перевіряється вже на шлюзі.
+
+**Claims у бізнес-логіці:**
+- у «Доставці» `ICurrentUser` (BLL) пише ім'я з токена в `OrderStatusHistory.ChangedBy` і в лог `placed by`;
+- у Payments `CreatedBy` береться з токена.
+
+### 16.3 Ч.2 — Duende IdentityServer
+
+**Будова.** `Platform.IdentityServer` працює на `https://localhost:5001` з окремою базою `IdentityServerDb`. Конвеєр налаштування:
+`AddIdentityServer().AddConfigurationStore().AddOperationalStore().AddAspNetIdentity<ApplicationUser>()`.
+
+**Три EF-контексти** (`ApplicationDbContext`, `ConfigurationDbContext`, `PersistedGrantDbContext`): міграції для них генерує
+`create-migrations.ps1`, а застосовує `SeedData`.
+
+**Quickstart UI** лежить у `Pages/Account/Login` і `Pages/Account/Logout`. Тестові користувачі:
+- `alice / Alice#2026` (Admin);
+- `bob / Bobby#2026` (User).
+
+**Ресурси й scopes:**
+- ApiResources: `orders-api`, `products-api`, `reviews-api`, `payments-api` — це аудиторії токенів;
+- ApiScopes: `*.read` і `*.write`.
+
+**Clients:**
+
+| Client | Grant | Секрет | Навіщо |
+|---|---|---|---|
+| `postman` | Authorization Code + PKCE | так | ручне тестування в Postman |
+| `aggregator` | Client Credentials | так (параметр AppHost) | Aggregator → gRPC/HTTP сервісів, scopes `orders.read products.read reviews.read` |
+| `swagger` | Authorization Code + PKCE | **ні** (публічний клієнт) | кнопка Authorize у Swagger «Доставки» |
+
+**Сервіси.** Кожен приймає токени IdentityServer через `AddJwtBearer` з `Authority` і `Audience` = ім'я ApiResource. Aggregator отримує токен
+Client Credentials (`Platform.Aggregator/Security/ClientCredentials.cs`), кешує його до закінчення терміну дії і додає до кожного виклику.
+
+### 16.4 Ч.3 — Keycloak + Pulumi
+
+**Keycloak в AppHost** (траєкторія А):
+- `AddKeycloak("keycloak", 8080).WithDataVolume()`;
+- delivery, menu, payments і gateway отримують `WithReference(keycloak)`;
+- у сервісах `AddKeycloakJwtBearer("keycloak", realm: "smakoviz")`.
+
+**Pulumi** (`infra/keycloak`, C#) створює все, що потрібно в Keycloak:
+- realm `smakoviz`;
+- resource servers `orders-api`, `products-api` і `payments-api` з повним набором scopes `read/create/update/delete`;
+- клієнтські ролі `orders:read` тощо;
+- realm-ролі за матрицею (`PermissionMatrix.cs`), з role policies і scope permissions:
+
+| | orders | products | payments |
+|---|---|---|---|
+| admin | read create update delete | read create update delete | read create update delete |
+| manager | read create update delete | read create update | — |
+| user | read create | read | — |
+| guest | — | read | — |
+
+- клієнти `smakoviz-web` (Authorization Code + PKCE) і `smakoviz-service` (Client Credentials), створені фабричними методами (`KeycloakFactory.cs`);
+- mappers `aud`, `authorization.permissions` і `roles`;
+- користувачі `kc.admin`, `kc.manager`, `kc.user` і `kc.guest` (пароль `Test#2026`);
+- outputs.
+
+Запуск описано в `infra/keycloak/README.md`.
+
+### 16.5 Перший запуск
+
+```powershell
+# 1. Міграції (один раз; Docker не потрібен) — і закомітити папки Migrations/
+./Services/Auth/create-migrations.ps1
+./Platform.IdentityServer/create-migrations.ps1
+
+# 2. Платформа
+dotnet run --project Platform.AppHost
+#    нові ресурси: keycloak, identityserver, auth-api, payments-api
+
+# 3. Keycloak realm (Pulumi CLI: winget install pulumi)
+cd infra/keycloak; pulumi login --local; $env:PULUMI_CONFIG_PASSPHRASE=""
+pulumi stack init dev; pulumi config set --secret keycloak:password SmakoViz_Keycloak_2026; pulumi up --yes
+```
+
+Значення секретних параметрів (`jwt-signing-key`, `aggregator-client-secret`, `keycloak-admin-password`) для розробки
+лежать у `Platform.AppHost/appsettings.Development.json`. У продакшені їх треба перенести в user secrets або Key Vault.
+
+### 16.6 Перевірка
+
+```powershell
+$GW = "http://localhost:5000"
+
+# --- Ч.1: Auth Service ---
+$login = Invoke-RestMethod -Method Post "$GW/api/auth/login" -ContentType "application/json" `
+  -Body '{"login":"olena@smakoviz.local","password":"Olena#2026"}' -SessionVariable s
+$h = @{ Authorization = "Bearer $($login.accessToken)" }
+Invoke-RestMethod "$GW/api/delivery/orders/1" -Headers $h            # 200 (User: orders:read)
+Invoke-RestMethod "$GW/api/payments" -Headers $h                     # 403 (payments — лише Admin)
+Invoke-RestMethod "$GW/api/users" -Headers $h                        # 403 (Admin)
+Invoke-RestMethod -Method Post "$GW/api/auth/refresh-token" -WebSession $s   # нова пара, cookie оновлено
+curl.exe -i "$GW/api/delivery/orders/1"                              # 401 — без токена Gateway не пускає
+
+# --- Ч.2: IdentityServer (Client Credentials, як Aggregator) ---
+$is = Invoke-RestMethod -Method Post https://localhost:5001/connect/token `
+  -Body @{ grant_type="client_credentials"; client_id="aggregator"; client_secret="aggregator-dev-secret"; scope="orders.read products.read" }
+Invoke-RestMethod "$GW/api/menu/dishes/101" -Headers @{ Authorization = "Bearer $($is.access_token)" }   # 200 (scope products.read)
+Invoke-RestMethod "$GW/api/aggregator/orders/1/full" -Headers $h     # Aggregator сам бере токен Client Credentials
+
+# --- Ч.3: Keycloak ---
+$kc = Invoke-RestMethod -Method Post http://localhost:8080/realms/smakoviz/protocol/openid-connect/token `
+  -Body @{ grant_type="password"; client_id="smakoviz-web"; username="kc.manager"; password="Test#2026" }
+$k = @{ Authorization = "Bearer $($kc.access_token)" }
+Invoke-RestMethod "$GW/api/menu/dishes/101" -Headers $k              # 200 (manager: products:read)
+Invoke-RestMethod -Method Delete "$GW/api/menu/dishes/101" -Headers $k   # 403 (manager без products:delete)
+Invoke-RestMethod "$GW/api/payments" -Headers $k                     # 403 (payments — лише admin)
+```

@@ -1,0 +1,6 @@
+name: smakoviz-keycloak
+runtime: dotnet
+description: >
+  Лаб. 09, Ч.3 — Keycloak як код: realm "smakoviz", resource servers orders-api / products-api / payments-api
+  зі scopes read|create|update|delete, ролі admin / manager / user / guest з permission policies за матрицею,
+  клієнти (Authorization Code і Client Credentials), тестові користувачі, mappers дозволів, outputs.

@@ -5,6 +5,7 @@
     <Project Path="Platform.ApiGateway/Platform.ApiGateway.csproj" />
     <Project Path="Platform.Aggregator/Platform.Aggregator.csproj" />
     <Project Path="Platform.EventBus/Platform.EventBus.csproj" />
+    <Project Path="Platform.IdentityServer/Platform.IdentityServer.csproj" />
   </Folder>
   <Folder Name="/Services/" />
   <Folder Name="/Services/Delivery/">
@@ -24,5 +25,11 @@
     <Project Path="Services/Reviews/Reviews.Application/Reviews.Application.csproj" />
     <Project Path="Services/Reviews/Reviews.Infrastructure/Reviews.Infrastructure.csproj" />
     <Project Path="Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/Services/Auth/">
+    <Project Path="Services/Auth/Auth.Api/Auth.Api.csproj" />
+  </Folder>
+  <Folder Name="/Services/Payments/">
+    <Project Path="Services/Payments/Payments.Api/Payments.Api.csproj" />
   </Folder>
 </Solution>

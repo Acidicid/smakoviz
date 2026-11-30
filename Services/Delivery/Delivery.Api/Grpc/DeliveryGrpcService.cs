@@ -10,6 +10,9 @@ namespace Delivery.Grpc;
 /// gRPC-адаптер над BLL «Доставки»: ті самі сервіси, що й у контролерів (з кешем), доменні винятки →
 /// RpcException з правильним кодом: NotFound, InvalidArgument, FailedPrecondition (бізнес-правило), Aborted (конкурентність).
 /// </summary>
+// Лаб. 09, Ч.2: внутрішній gRPC викликає лише Aggregator з токеном IdentityServer (Client Credentials) —
+// політика за scope: токен має містити scope "orders.read".
+[Microsoft.AspNetCore.Authorization.Authorize(Policy = "scope:orders.read")]
 public sealed class DeliveryGrpcService(IOrderService orders) : DeliveryService.DeliveryServiceBase
 {
     public override async Task<OrderReply> GetOrder(GetOrderRequest request, ServerCallContext context)

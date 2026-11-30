@@ -1,6 +1,7 @@
 // =====================================================================
 // SmakoViz · .NET Aspire AppHost — вся платформа однією командою:
-//   SQL Server + MongoDB + Redis → delivery-api, menu-api, reviews-api → aggregator → api-gateway (http://localhost:5000)
+//   SQL Server + MongoDB + Redis + RabbitMQ + Keycloak → identityserver, auth-api →
+//   delivery-api, menu-api, reviews-api, payments-api → aggregator → api-gateway (http://localhost:5000)
 //   dotnet run --project Platform.AppHost
 // Порядок запуску задають ланцюжки WaitFor: БД → сервіси → Aggregator → Gateway.
 // =====================================================================
@@ -37,6 +38,39 @@ var messaging = builder.AddRabbitMQ("messaging")
 var deliveryDb = sql.AddDatabase("DeliveryDb", databaseName: "SmakoViz_Delivery");   // Проєкт №1 — ADO.NET + Dapper
 var menuDb = sql.AddDatabase("MenuDb", databaseName: "SmakoViz_Menu");               // Проєкт №2 — EF Core
 
+// ---------- Лаб. 09: окремі бази для Auth Service (ASP.NET Identity) і Duende IdentityServer ----------
+var identityDb = sql.AddDatabase("IdentityDb", databaseName: "SmakoViz_Identity");
+var identityServerDb = sql.AddDatabase("IdentityServerDb", databaseName: "SmakoViz_IdentityServer");
+
+// Секрети Лаб. 09 — параметри AppHost (значення для розробки: appsettings.Development.json, у Dashboard приховані)
+var jwtSigningKey = builder.AddParameter("jwt-signing-key", secret: true);                // підпис токенів Auth Service (HS256)
+var aggregatorSecret = builder.AddParameter("aggregator-client-secret", secret: true);    // клієнт "aggregator" в IdentityServer
+var keycloakAdminPassword = builder.AddParameter("keycloak-admin-password", secret: true);
+
+// ---------- Лаб. 09, Ч.3: Keycloak (траєкторія А — Aspire.Hosting.Keycloak + volume) ----------
+// Фіксований порт 8080: на нього дивиться Pulumi (infra/keycloak), який створює realm "smakoviz",
+// resource servers, ролі, клієнтів і тестових користувачів. Volume — realm переживає перезапуск.
+var keycloak = builder.AddKeycloak("keycloak", port: 8080, adminPassword: keycloakAdminPassword)
+    .WithDataVolume("smakoviz-keycloak")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+// ---------- Лаб. 09, Ч.2: Duende IdentityServer (https://localhost:5001) ----------
+var identityServer = builder.AddProject<Projects.Platform_IdentityServer>("identityserver", launchProfileName: "https")
+    .WithReference(identityServerDb)
+    .WaitFor(identityServerDb)
+    .WithEnvironment("IdentityServer__AggregatorSecret", aggregatorSecret)
+    .WithHttpHealthCheck("/health", endpointName: "http")
+    .WithExternalHttpEndpoints();
+var identityServerAuthority = identityServer.GetEndpoint("https");   // Authority для JwtBearer у сервісах
+
+// ---------- Лаб. 09, Ч.1: Auth Service (ASP.NET Identity + JWT) ----------
+var authApi = builder.AddProject<Projects.Auth_Api>("auth-api")
+    .WithReference(identityDb)
+    .WaitFor(identityDb)
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithHttpHealthCheck("/health/ready", endpointName: "http")
+    .WithExternalHttpEndpoints();
+
 // Варіант 1 (без контейнера Aspire): використати вже запущену базу з Лаб. 01 (db/deploy.ps1):
 //   var deliveryDb = builder.AddConnectionString("DeliveryDb");
 // і прописати рядок у appsettings.json цього проєкту: "ConnectionStrings": { "DeliveryDb": "..." }
@@ -50,6 +84,10 @@ var delivery = builder.AddProject<Projects.Delivery_Api>("delivery-api", launchP
     .WaitFor(redis)
     .WithReference(messaging)   // Лаб. 08: публікує OrderPlaced, споживає menu.dish.*
     .WaitFor(messaging)
+    // Лаб. 09: перевірка JWT трьох постачальників — ключ Auth Service, Authority IdentityServer, realm Keycloak
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithEnvironment("Authentication__IdentityServer__Authority", identityServerAuthority)
+    .WithReference(keycloak)    // Лаб. 09: AddKeycloakJwtBearer("keycloak", realm "smakoviz"), audience orders-api
     .WithEnvironment("Database__Initialize", "true")  // застосувати schema/procedures/seed з Лаб. 01
     // Лаб. 07: Dashboard показує Healthy/Degraded/Unhealthy, а WaitFor(delivery) чекає ЗДОРОВИЙ сервіс, а не лише запущений
     .WithHttpHealthCheck("/health/ready", endpointName: "http")
@@ -64,6 +102,10 @@ var menu = builder.AddProject<Projects.Menu_Api>("menu-api", launchProfileName: 
     .WaitFor(redis)
     .WithReference(messaging)   // Лаб. 08: публікує menu.dish.*, споживає OrderPlaced
     .WaitFor(messaging)
+    // Лаб. 09: перевірка JWT трьох постачальників — ключ Auth Service, Authority IdentityServer, realm Keycloak
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithEnvironment("Authentication__IdentityServer__Authority", identityServerAuthority)
+    .WithReference(keycloak)    // Лаб. 09: audience products-api
     .WithHttpHealthCheck("/health/ready", endpointName: "http")
     .WithExternalHttpEndpoints();
 
@@ -83,6 +125,18 @@ var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api", launchP
     .WaitFor(redis)
     .WithReference(messaging)   // Лаб. 08: споживає menu.dish.updated
     .WaitFor(messaging)
+    // Лаб. 09: перевірка JWT трьох постачальників — ключ Auth Service, Authority IdentityServer, realm Keycloak
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithEnvironment("Authentication__IdentityServer__Authority", identityServerAuthority)
+    .WithHttpHealthCheck("/health/ready", endpointName: "http")
+    .WithExternalHttpEndpoints();
+
+// ---------- Лаб. 09: демо-сервіс «Платежі» — permission-based доступ (payments:* лише в admin) ----------
+var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
+    // Лаб. 09: перевірка JWT трьох постачальників — ключ Auth Service, Authority IdentityServer, realm Keycloak
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithEnvironment("Authentication__IdentityServer__Authority", identityServerAuthority)
+    .WithReference(keycloak)    // audience payments-api
     .WithHttpHealthCheck("/health/ready", endpointName: "http")
     .WithExternalHttpEndpoints();
 
@@ -93,6 +147,12 @@ var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(delivery).WithReference(menu).WithReference(reviews)
     .WaitFor(delivery).WaitFor(menu).WaitFor(reviews)
     .WithReference(redis).WaitFor(redis)    // Лаб. 06: кеш агрегованих відповідей
+    // Лаб. 09: перевірка JWT трьох постачальників — ключ Auth Service, Authority IdentityServer, realm Keycloak
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithEnvironment("Authentication__IdentityServer__Authority", identityServerAuthority)
+    // Лаб. 09, Ч.2: сервісний токен Client Credentials (клієнт "aggregator") для gRPC/HTTP-викликів
+    .WithEnvironment("Authentication__IdentityServer__ClientSecret", aggregatorSecret)
+    .WaitFor(identityServer)
     .WithHttpHealthCheck("/health/ready", endpointName: "http");   // Лаб. 07: readiness = gRPC-залежності + Redis
 
 // Gateway — єдина точка входу з ФІКСОВАНИМ портом 5000; стартує останнім.
@@ -100,7 +160,13 @@ builder.AddProject<Projects.Platform_ApiGateway>("api-gateway")
     .WithHttpEndpoint(port: 5000, name: "public")
     .WithReference(delivery).WithReference(menu).WithReference(reviews)
     .WithReference(aggregator)
+    .WithReference(authApi).WithReference(payments)   // Лаб. 09: /api/auth, /api/users, /api/payments
+    .WithReference(keycloak)
+    // Лаб. 09: перевірка JWT трьох постачальників — ключ Auth Service, Authority IdentityServer, realm Keycloak
+    .WithEnvironment("Jwt__SigningKey", jwtSigningKey)
+    .WithEnvironment("Authentication__IdentityServer__Authority", identityServerAuthority)
     .WaitFor(aggregator)
+    .WaitFor(authApi)
     .WithHttpHealthCheck("/health/live", endpointName: "http")
     .WithExternalHttpEndpoints();
 

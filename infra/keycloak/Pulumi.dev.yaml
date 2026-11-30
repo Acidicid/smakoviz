@@ -1,0 +1,9 @@
+# Стек "dev": локальний Keycloak з AppHost (порт 8080).
+# Пароль адміністратора — секрет, не зберігається тут відкрито:
+#   pulumi config set --secret keycloak:password <значення Parameters:keycloak-admin-password з AppHost>
+config:
+  keycloak:url: http://localhost:8080
+  keycloak:realm: master
+  keycloak:clientId: admin-cli
+  keycloak:username: admin
+  smakoviz-keycloak:testUserPassword: "Test#2026"

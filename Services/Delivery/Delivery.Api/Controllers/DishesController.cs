@@ -11,6 +11,7 @@ namespace Delivery.Api.Controllers;
 public class DishesController(IDishService dishes) : ControllerBase
 {
     /// <summary>Страви ресторану (за замовчуванням — лише доступні).</summary>
+    [RequirePermission("orders:read")]
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<DishDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -19,6 +20,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.GetByRestaurantAsync(restaurantId, onlyAvailable, ct));
 
     /// <summary>Страва за Id (той самий Id, що в «Меню»).</summary>
+    [RequirePermission("orders:read")]
     [HttpGet("{id:long}")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -29,6 +31,7 @@ public class DishesController(IDishService dishes) : ControllerBase
     /// Синхронізувати копію страви з «Меню» (створити або оновити).
     /// У Лаб. 08 це замінить обробник події DishChanged.
     /// </summary>
+    [RequirePermission("orders:update")]
     [HttpPut("{id:long}")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

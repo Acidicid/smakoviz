@@ -12,6 +12,7 @@ namespace Menu.Api.Controllers;
 public class RestaurantsController(IRestaurantService restaurants) : ControllerBase
 {
     /// <summary>Список ресторанів з пагінацією, фільтрами (місто, кухня) і сортуванням.</summary>
+    [RequirePermission("products:read")]
     [HttpGet]
     [ProducesResponseType<PagedResult<RestaurantDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -23,6 +24,7 @@ public class RestaurantsController(IRestaurantService restaurants) : ControllerB
     }
 
     /// <summary>Ресторан з профілем і меню (Explicit Loading: окремі SQL-запити).</summary>
+    [RequirePermission("products:read")]
     [HttpGet("{id:long}")]
     [ProducesResponseType<RestaurantDetailsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -31,6 +33,7 @@ public class RestaurantsController(IRestaurantService restaurants) : ControllerB
         => Ok(await restaurants.GetByIdAsync(id, onlyAvailable, ct));
 
     /// <summary>Створити ресторан (за бажанням — одразу з профілем). Зайнятий slug — 409.</summary>
+    [RequirePermission("products:create")]
     [HttpPost]
     [ProducesResponseType<RestaurantDetailsDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -42,6 +45,7 @@ public class RestaurantsController(IRestaurantService restaurants) : ControllerB
     }
 
     /// <summary>Створити або оновити профіль ресторану (1:1).</summary>
+    [RequirePermission("products:update")]
     [HttpPut("{id:long}/profile")]
     [ProducesResponseType<RestaurantDetailsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -51,6 +55,7 @@ public class RestaurantsController(IRestaurantService restaurants) : ControllerB
         => Ok(await restaurants.SetProfileAsync(id, input, ct));
 
     /// <summary>М'яко видалити ресторан. Якщо в нього є страви — 409.</summary>
+    [RequirePermission("products:delete")]
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

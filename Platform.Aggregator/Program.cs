@@ -5,6 +5,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Platform.Aggregator.Clients;
 using Platform.Aggregator.HealthChecks;
 using Platform.Aggregator.Resilience;
+using Platform.Aggregator.Security;
 using Platform.Aggregator.Services;
 using DeliveryGrpc = Delivery.Grpc;
 using MenuGrpc = Menu.Grpc;
@@ -19,26 +20,45 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();   // Serilog, OpenTelemetry, service discovery, resilience, CorrelationIdHandler
 
+// ---------- Лаб. 09: автентифікація ----------
+// вхідні запити — з токеном користувача (Gateway пересилає Authorization); аудиторію перевіряють кінцеві сервіси
+builder.AddPlatformAuthentication(audience: null);
+// вихідні виклики мікросервісів — СЕРВІСНИЙ токен IdentityServer (Client Credentials, scopes *.read)
+builder.Services.Configure<ClientCredentialsOptions>(options =>
+{
+    options.Authority = builder.Configuration["Authentication:IdentityServer:Authority"];
+    options.ClientSecret = builder.Configuration["Authentication:IdentityServer:ClientSecret"] ?? options.ClientSecret;
+});
+builder.Services.AddHttpClient(ClientCredentialsTokenProvider.HttpClientName);
+builder.Services.AddSingleton<ClientCredentialsTokenProvider>();
+builder.Services.AddTransient<ClientCredentialsTokenHandler>();
+
 // ---------- Лаб. 06: типізовані gRPC-клієнти (згенеровані з .proto) з адресою за логічним іменем ----------
 // Створюються через ту саму фабрику HttpClient, тож ServiceDefaults діє і тут: service discovery
 // ("https://menu-api" → реальна адреса), resilience і CorrelationIdHandler (X-Correlation-Id → метадані gRPC).
 // Лаб. 07: retry за gRPC-статусами (ServiceConfig) + власні circuit breaker/таймаут замість стандартного обробника
 // (RemoveAllResilienceHandlers → без нашарування). Профілі й обґрунтування — Resilience/ResiliencePolicies.cs.
 builder.Services.AddGrpcClient<DeliveryGrpc.DeliveryService.DeliveryServiceClient>(o => o.Address = new Uri("https://delivery-api"))
-    .AddProfiledGrpcResilience("delivery-api", ResilienceProfile.Critical);
+    .AddProfiledGrpcResilience("delivery-api", ResilienceProfile.Critical)
+    .AddHttpMessageHandler<ClientCredentialsTokenHandler>();   // Лаб. 09: Bearer (Client Credentials)
 builder.Services.AddGrpcClient<MenuGrpc.MenuService.MenuServiceClient>(o => o.Address = new Uri("https://menu-api"))
-    .AddProfiledGrpcResilience("menu-api", ResilienceProfile.Critical);
+    .AddProfiledGrpcResilience("menu-api", ResilienceProfile.Critical)
+    .AddHttpMessageHandler<ClientCredentialsTokenHandler>();   // Лаб. 09: Bearer (Client Credentials)
 builder.Services.AddGrpcClient<ReviewsGrpc.ReviewsService.ReviewsServiceClient>(o => o.Address = new Uri("https://reviews-api"))
-    .AddProfiledGrpcResilience("reviews-api", ResilienceProfile.NonCritical);
+    .AddProfiledGrpcResilience("reviews-api", ResilienceProfile.NonCritical)
+    .AddHttpMessageHandler<ClientCredentialsTokenHandler>();   // Лаб. 09: Bearer (Client Credentials)
 
 // ---------- Лаб. 05: typed HttpClients (для порівняння HTTP vs gRPC) ----------
 // Лаб. 07: критичні — більше повторів і чутливіший breaker; некритичні — швидко здатися (часткова відповідь)
 builder.Services.AddHttpClient<DeliveryClient>(c => c.BaseAddress = new("https+http://delivery-api"))
-    .AddProfiledResilience("delivery-api", ResilienceProfile.Critical);
+    .AddProfiledResilience("delivery-api", ResilienceProfile.Critical)
+    .AddHttpMessageHandler<ClientCredentialsTokenHandler>();
 builder.Services.AddHttpClient<MenuClient>(c => c.BaseAddress = new("https+http://menu-api"))
-    .AddProfiledResilience("menu-api", ResilienceProfile.Critical);
+    .AddProfiledResilience("menu-api", ResilienceProfile.Critical)
+    .AddHttpMessageHandler<ClientCredentialsTokenHandler>();
 builder.Services.AddHttpClient<ReviewsClient>(c => c.BaseAddress = new("https+http://reviews-api"))
-    .AddProfiledResilience("reviews-api", ResilienceProfile.NonCritical);
+    .AddProfiledResilience("reviews-api", ResilienceProfile.NonCritical)
+    .AddHttpMessageHandler<ClientCredentialsTokenHandler>();
 
 // ---------- Лаб. 07: health checks gRPC-залежностей (grpc.health.v1) ----------
 // Іменовані Health.HealthClient без resilience — перевірка має швидко сказати «так/ні», а не повторювати.
@@ -86,7 +106,11 @@ app.UseMiddleware<CorrelationIdMiddleware>();   // CorrelationId від Gateway 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-var api = app.MapGroup("/api/aggregator");
+app.UseAuthentication();   // Лаб. 09
+app.UseAuthorization();
+
+var api = app.MapGroup("/api/aggregator")
+    .RequireAuthorization();   // Лаб. 09: лише автентифікований користувач
 
 // повна картка замовлення: замовлення + актуальне меню + рейтинг + відгуки клієнта
 // ?transport=http — ті самі дані через REST (Лаб. 05) для порівняння; ?noCache=true — без кешу Redis

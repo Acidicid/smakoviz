@@ -1,0 +1,57 @@
+# CI: повна збірка платформи + генерація EF-міграцій Лаб. 09 (Auth Service і три контексти IdentityServer),
+# якщо їх ще немає в репозиторії. Згенеровані міграції комітяться назад у ту ж гілку.
+name: build-and-migrations
+
+on:
+  push:
+    branches: [ "lab-*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Install dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version "9.0.*"
+
+      - name: Restore
+        run: dotnet restore Platform.slnx
+
+      - name: Auth Service migrations (ASP.NET Identity)
+        if: hashFiles('Services/Auth/Auth.Api/Migrations/*InitialIdentity.cs') == ''
+        run: |
+          dotnet ef migrations add InitialIdentity --project Services/Auth/Auth.Api --startup-project Services/Auth/Auth.Api --context AuthDbContext --output-dir Migrations
+          dotnet ef migrations script --idempotent --project Services/Auth/Auth.Api --context AuthDbContext --output Services/Auth/Auth.Api/Migrations/InitialIdentity.sql
+
+      - name: IdentityServer migrations (3 contexts)
+        if: hashFiles('Platform.IdentityServer/Migrations/ApplicationDb/*.cs') == ''
+        run: |
+          p=Platform.IdentityServer
+          dotnet ef migrations add InitialIdentity        -c ApplicationDbContext    -o Migrations/ApplicationDb    --project $p --startup-project $p
+          dotnet ef migrations add InitialConfiguration   -c ConfigurationDbContext  -o Migrations/ConfigurationDb  --project $p --startup-project $p
+          dotnet ef migrations add InitialPersistedGrants -c PersistedGrantDbContext -o Migrations/PersistedGrantDb --project $p --startup-project $p
+
+      - name: Build solution
+        run: dotnet build Platform.slnx --no-restore -c Release
+
+      - name: Build Pulumi project (infra/keycloak)
+        run: dotnet build infra/keycloak/SmakoViz.Keycloak.csproj -c Release
+
+      - name: Commit generated migrations
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Services/Auth/Auth.Api/Migrations Platform.IdentityServer/Migrations
+          if git diff --cached --quiet; then echo "No new migrations"; else
+            git commit -m "Lab09: EF migrations (Auth Service, IdentityServer)"
+            git push
+          fi

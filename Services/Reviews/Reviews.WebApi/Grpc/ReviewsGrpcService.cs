@@ -13,6 +13,9 @@ namespace Reviews.Grpc;
 /// gRPC-адаптер «Відгуків»: як і контролери, лише надсилає query через MediatR (ISender) — тож працюють ті самі
 /// pipeline behaviors (логування, валідація, КЕШ). Винятки → RpcException з правильним кодом.
 /// </summary>
+// Лаб. 09, Ч.2: внутрішній gRPC викликає лише Aggregator з токеном IdentityServer (Client Credentials) —
+// політика за scope: токен має містити scope "reviews.read".
+[Microsoft.AspNetCore.Authorization.Authorize(Policy = "scope:reviews.read")]
 public sealed class ReviewsGrpcService(ISender sender) : ReviewsService.ReviewsServiceBase
 {
     public override async Task<RestaurantRatingReply> GetRestaurantRating(GetRestaurantRatingRequest request, ServerCallContext context)

@@ -12,6 +12,7 @@ namespace Delivery.Api.Controllers;
 public class OrdersController(IOrderService orders) : ControllerBase
 {
     /// <summary>Пошук замовлень (за клієнтом і/або статусом), нові зверху.</summary>
+    [RequirePermission("orders:read")]
     [HttpGet]
     [ProducesResponseType<PagedResult<OrderSummaryDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -21,6 +22,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
         => Ok(await orders.SearchAsync(customerId, status, page, pageSize, ct));
 
     /// <summary>Повне замовлення: деталі доставки, позиції, історія статусів.</summary>
+    [RequirePermission("orders:read")]
     [HttpGet("{id:long}")]
     [ProducesResponseType<OrderDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -32,6 +34,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
     /// Заголовок Idempotency-Key (необов'язковий): повтор з тим самим ключем поверне те саме замовлення (200),
     /// а не створить друге.
     /// </summary>
+    [RequirePermission("orders:create")]
     [HttpPost]
     [ProducesResponseType<OrderDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<OrderDto>(StatusCodes.Status200OK)]
@@ -49,6 +52,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
     }
 
     /// <summary>Додати страву до замовлення (лише в статусі Placed).</summary>
+    [RequirePermission("orders:create")]
     [HttpPost("{id:long}/lines")]
     [ProducesResponseType<OrderDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -58,6 +62,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
         => Ok(await orders.AddLineAsync(id, input, ct));
 
     /// <summary>Підтвердити замовлення. Повторне підтвердження — 409.</summary>
+    [RequirePermission("orders:update")]
     [HttpPost("{id:long}/confirm")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -70,6 +75,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
     }
 
     /// <summary>Скасувати замовлення (лише до оплати; інакше 409).</summary>
+    [RequirePermission("orders:update")]
     [HttpPost("{id:long}/cancel")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -84,6 +90,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
     /// Змінити статус (Paid, Cooking, OnTheWay, Delivered ...). Недопустимий перехід — 409;
     /// застарілий RowVersion — 409.
     /// </summary>
+    [RequirePermission("orders:update")]
     [HttpPost("{id:long}/status")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -96,6 +103,7 @@ public class OrdersController(IOrderService orders) : ControllerBase
     }
 
     /// <summary>М'яко видалити завершене замовлення (Delivered / Cancelled; активне — 422).</summary>
+    [RequirePermission("orders:delete")]
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

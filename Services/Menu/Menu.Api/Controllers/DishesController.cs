@@ -18,6 +18,7 @@ public class DishesController(IDishService dishes) : ControllerBase
     /// Список страв з пагінацією, фільтрацією й сортуванням (усе — в SQL).
     /// Приклад: /api/dishes?search=піца&amp;minPrice=100&amp;sortBy=price&amp;sortDir=desc&amp;page=1&amp;pageSize=5
     /// </summary>
+    [RequirePermission("products:read")]
     [HttpGet]
     [ProducesResponseType<PagedResult<DishListItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -29,6 +30,7 @@ public class DishesController(IDishService dishes) : ControllerBase
     }
 
     /// <summary>Картка страви (Eager Loading: ресторан і категорії одним SQL-запитом).</summary>
+    [RequirePermission("products:read")]
     [HttpGet("{id:long}")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -36,6 +38,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.GetByIdAsync(id, ct));
 
     /// <summary>Створити страву. 409 — якщо в ресторані вже є страва з такою назвою.</summary>
+    [RequirePermission("products:create")]
     [HttpPost]
     [ProducesResponseType<DishDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -48,6 +51,7 @@ public class DishesController(IDishService dishes) : ControllerBase
     }
 
     /// <summary>Змінити ціну (метод сутності ChangePrice). Застарілий RowVersion — 409.</summary>
+    [RequirePermission("products:update")]
     [HttpPut("{id:long}/price")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -57,6 +61,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.ChangePriceAsync(id, input, ct));
 
     /// <summary>Додати приготовані порції (AddPortions — аналог AddStock).</summary>
+    [RequirePermission("products:update")]
     [HttpPost("{id:long}/portions")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -65,6 +70,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.AddPortionsAsync(id, input.Quantity, ct));
 
     /// <summary>Списати порції (RemovePortions — аналог RemoveStock). Більше, ніж є, — 409.</summary>
+    [RequirePermission("products:update")]
     [HttpPost("{id:long}/portions/remove")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -74,6 +80,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.RemovePortionsAsync(id, input.Quantity, ct));
 
     /// <summary>Увімкнути / зняти страву з продажу.</summary>
+    [RequirePermission("products:update")]
     [HttpPut("{id:long}/availability")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -81,6 +88,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.SetAvailabilityAsync(id, input.IsAvailable, ct));
 
     /// <summary>Додати страву в категорію (рядок у проміжній таблиці M:N). Повторно — 409.</summary>
+    [RequirePermission("products:update")]
     [HttpPost("{id:long}/categories")]
     [ProducesResponseType<DishDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -89,6 +97,7 @@ public class DishesController(IDishService dishes) : ControllerBase
         => Ok(await dishes.AddToCategoryAsync(id, input, ct));
 
     /// <summary>Прибрати страву з категорії.</summary>
+    [RequirePermission("products:update")]
     [HttpDelete("{id:long}/categories/{categoryId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -100,6 +109,7 @@ public class DishesController(IDishService dishes) : ControllerBase
     }
 
     /// <summary>М'яко видалити страву.</summary>
+    [RequirePermission("products:delete")]
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

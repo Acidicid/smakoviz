@@ -1,0 +1,14 @@
+@page
+@model Platform.IdentityServer.Pages.IndexModel
+<h1>SmakoViz · IdentityServer</h1>
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <p>Ви увійшли як <strong>@User.Identity.Name</strong>.</p>
+    <p><a href="/Account/Logout">Вийти</a></p>
+}
+else
+{
+    <p><a href="/Account/Login">Увійти</a></p>
+}
+<p class="muted">Discovery: <a href="/.well-known/openid-configuration"><code>/.well-known/openid-configuration</code></a></p>
+<p class="muted">Тестові користувачі: <code>alice / Alice#2026</code> (Admin), <code>bob / Bobby#2026</code> (User).</p>

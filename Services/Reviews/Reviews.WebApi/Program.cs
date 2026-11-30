@@ -14,6 +14,11 @@ var builder = WebApplication.CreateBuilder(args);
 // ---------- Лаб. 05: ServiceDefaults — Serilog, OpenTelemetry, health checks, service discovery ----------
 builder.AddServiceDefaults();
 
+// ---------- Лаб. 09: JWT (Auth Service / IdentityServer); аудиторія — reviews-api ----------
+// читання відгуків публічне, запис — лише з токеном ([Authorize] на командах)
+builder.AddPlatformAuthentication(audience: "reviews-api");
+builder.Services.AddScopePolicies("reviews.read", "reviews.write");   // gRPC для Aggregator (Client Credentials)
+
 // ---------- Шари Clean Architecture: кожен реєструє себе власним методом розширення ----------
 builder.Services
     .AddApplication(builder.Configuration)      // MediatR (обробники + behaviors), валідатори FluentValidation
@@ -71,6 +76,16 @@ builder.Services.AddEventConsumer(ReviewsRoutingKeys.Queue, consumer => consumer
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    // Лаб. 09: кнопка Authorize — вставити access-токен (Auth Service / IdentityServer / Keycloak)
+    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    {
+        Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT"
+    });
+    options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
+    {
+        [new Microsoft.OpenApi.Models.OpenApiSecurityScheme { Reference = new Microsoft.OpenApi.Models.OpenApiReference
+            { Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme, Id = "Bearer" } }] = []
+    });
     var xml = Path.Combine(AppContext.BaseDirectory, "Reviews.WebApi.xml");
     if (File.Exists(xml)) options.IncludeXmlComments(xml);
     // Command-и в різних папках можуть мати однакові короткі імена — повне ім'я типу як schemaId
@@ -89,6 +104,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseAuthentication();   // Лаб. 09
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapGrpcService<ReviewsGrpcService>();   // Лаб. 06: Protos/reviews.proto

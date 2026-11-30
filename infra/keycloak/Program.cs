@@ -12,7 +12,7 @@ using SmakoViz.Keycloak;
 // =====================================================================
 return await Deployment.RunAsync(() =>
 {
-    var config = new Config();
+    var config = new Pulumi.Config();
     var testPassword = config.Get("testUserPassword") ?? "Test#2026";
 
     // ---------- 1. Realm ----------
